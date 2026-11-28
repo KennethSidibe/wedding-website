@@ -3,7 +3,7 @@ import { log } from "console";
 import express from "express";
 import path, {dirname } from "path";
 import { fileURLToPath } from "url";
-import { createNewInvitee, retrieveAllInvitees, retrieveInvitee} from "./controllers/invitees.controller.js";
+import { createNewInvitee, retrieveAllInvitees, retrieveInvitee, inviteesToCsv } from "./controllers/invitees.controller.js";
 import { attemptAdminLogin, isAdminLoginLocked, LOGIN_RESULT } from "./controllers/admin.controller.js";
 import { createAdminSession, destroyAdminSession, isAdminAuthenticated, requireAdmin, requireAdminApi,
   openEditorSession, closeEditorSession, isEditorSessionOpen } from "./middlewares/adminAuth.js";
@@ -132,6 +132,22 @@ app.get('/admin', requireAdmin, async(req, res) => {
       leftEditorOpen,
       errorMessage: "Impossible de charger la liste des invités. Veuillez réessayer plus tard."
     });
+  }
+});
+
+// The guest list as a CSV file for Excel (see inviteesToCsv). Behind the PIN
+// like /admin itself; htmlCache marks every /admin* response no-store.
+app.get('/admin/invitees.csv', requireAdmin, async(req, res) => {
+  try {
+    const invitees = await retrieveAllInvitees();
+    const today = new Date().toISOString().slice(0, 10);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="invites-${today}.csv"`);
+    res.send(inviteesToCsv(invitees));
+  } catch (error) {
+    console.error(error);
+    res.status(500).type('text/plain; charset=utf-8')
+      .send("Impossible d'exporter la liste des invités. Veuillez réessayer plus tard.");
   }
 });
 

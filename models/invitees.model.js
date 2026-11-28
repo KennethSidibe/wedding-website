@@ -2,18 +2,19 @@ import { pool } from "../database/connection.js";
 import { generateUsername, generateFromEmail } from "unique-username-generator";
 import { TEST_TABLE_NAME, PROD_TABLE_NAME } from "./queries/invitees.queries.js";
 
-const TABLE_NAME = TEST_TABLE_NAME;
+// The real guest table. It pointed at TEST_TABLE_NAME from commit 9ed3a12 until
+// 2026-11-28, so guests registered in that window landed in test_invitees and
+// were copied over by scripts/migrations/2026-11-28-move-test-invitees.sql.
+const TABLE_NAME = PROD_TABLE_NAME;
 
 async function getInvitees() {
-    const query = `SELECT * FROM ${TABLE_NAME} limit 100`;
-    
+    // No LIMIT: the admin list and the CSV export must show every guest. An
+    // empty table is a valid answer ([]), not an error.
+    const query = `SELECT id, fName, lName, email FROM ${TABLE_NAME} ORDER BY id`;
+
     try {
-        const [rows, fields] = await pool.execute(query);
-    
-        if(!(Array.isArray(rows) && rows.length == 0)) {
-            return rows;
-        }
-        throw new Error('Cannot get Invitees, Data is empty or wrong');
+        const [rows] = await pool.execute(query);
+        return rows;
     } catch(error) {
         console.error(error);
         return null

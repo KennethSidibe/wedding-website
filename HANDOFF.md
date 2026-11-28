@@ -2,6 +2,12 @@
 
 **Last updated: 2026-11-28**
 
+> **2026-11-28 (later): the app now uses the real `invitees` table, and /admin
+> has a CSV export (§18).** The owner ran `2026-11-28-guest-email.sql` on
+> production. **`2026-11-28-move-test-invitees.sql` must be run on production
+> right after deploying 1.17.0**, or the guests who registered during the
+> mix-up will be missing from /admin.
+>
 > **2026-11-28: guest email is now optional, and duplicates are allowed (§17).**
 > Guests register with first and last name only. The `email` column became
 > nullable and lost its UNIQUE index in **both** invitee tables, and the server
@@ -1890,7 +1896,7 @@ Both are live on `main`. Neither was touched, because fixing either changes
 guest-facing behaviour or guest data, and guessing wrong is worse than leaving
 them documented.
 
-#### A. The app reads and writes the TEST invitee table
+#### A. The app reads and writes the TEST invitee table — FIXED 2026-11-28 (§18)
 
 `models/invitees.model.js:5`
 
@@ -2062,3 +2068,77 @@ migrations run first, nothing breaks for the old code.
 **Not verified:** the form was never submitted from a real browser, so the
 client-side change is checked by reading the code only. Production is
 unmigrated.
+
+## 18. Real `invitees` table, and CSV export (2026-11-28)
+
+### 18.1 The table switch (resolves §16.6 A)
+
+`models/invitees.model.js` now uses `PROD_TABLE_NAME` (`invitees`) for both
+registration and the admin list. The owner confirmed that the rows in
+production `test_invitees` with **`id >= 52`** are real guests who landed
+there during the mix-up.
+`scripts/migrations/2026-11-28-move-test-invitees.sql` copies them into
+`invitees`:
+
+- They get new ids, because the old ones would collide, and keep their order.
+- A row is skipped when `invitees` already has the same first name, last name
+  and email (`<=>`, so NULL matches NULL). That makes a re-run safe, and it also
+  skips a guest who had already registered identically before the mix-up.
+  Comparisons use the table's `_ai_ci` collation, so case and accents are
+  ignored.
+- `test_invitees` is not modified. It is the backup until the owner has
+  checked /admin.
+- The file prints the row counts before and after, and `rows_copied`.
+
+**Production order: deploy 1.17.0 first, then run the SQL.** In the other
+order, anyone who registers between the two lands in `test_invitees` after the
+copy and is missed. Re-running the SQL afterwards picks those rows up, thanks
+to the skip guard.
+
+`getInvitees()` also lost its `LIMIT 100`: with the merged rows the list could
+pass 100 guests, and both the page and the export would have been cut short
+with no warning. It now orders by `id` and returns `[]` for an empty table,
+instead of throwing, which used to show the "Impossible de charger" error.
+
+### 18.2 CSV export
+
+`GET /admin/invitees.csv`, behind `requireAdmin`. The button "Exporter en CSV
+(Excel)" sits below the table on /admin and appears only when there is at least
+one guest. The builder is `inviteesToCsv()` in
+`controllers/invitees.controller.js`. Columns: `#`, Prénom, Nom, Adresse
+e-mail. The filename is `invites-YYYY-MM-DD.csv`.
+
+Format decisions, so nobody "fixes" them:
+
+- **`;` separator, not `,`.** The couple's Excel is presumably French-locale,
+  and French Excel splits on `;`. A comma file opens as one column there.
+  Sheets and Numbers detect either. The trade-off is that English-locale Excel
+  shows the `;` file in one column, so revisit this if that is who opens it.
+- **UTF-8 BOM** so Excel decodes accents. Do not add a `sep=;` line: it makes
+  Excel ignore the BOM.
+- **Formula injection guard.** Guests type these names anonymously, so a cell
+  starting with `= + - @`, tab or CR gets a leading `'`.
+- CRLF line endings, RFC 4180 quoting.
+
+### 18.3 Verified (local, 2026-11-28)
+
+- The move SQL was run twice, unchanged, on a scratch copy of the local tables,
+  with a NULL-email pair and one pre-existing exact match planted.
+  Run 1: 11 rows considered, 10 copied (the planted match skipped, both
+  identical NULL rows copied). Run 2: 0 copied. The scratch database was
+  dropped afterwards.
+- Over HTTP, with the server started as `ADMIN_PIN=<temp> node app.js`. The env
+  var overrides `config/.env`, because dotenv does not overwrite variables that
+  are already set:
+  - A new registration landed in `invitees`.
+  - /admin listed all 89 rows (previously capped at 100 and reading
+    `test_invitees`).
+  - The CSV returned `302` to the login when logged out. Logged in, it returned
+    `text/csv; charset=utf-8`, `attachment`, and `Cache-Control: no-store`.
+  - The file starts with the `EF BB BF` BOM.
+  - `Kaboré; "Jr"` came out as `"Kaboré; ""Jr"""`, and
+    `=HYPERLINK("x")` came out as `"'=HYPERLINK(""x"")"`.
+- The test rows were deleted from local `invitees` afterwards.
+
+**Not verified:** the CSV was never opened in a real Excel, and the button was
+never seen in a browser, in either theme. Production has not run the move SQL.

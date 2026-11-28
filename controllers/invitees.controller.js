@@ -50,6 +50,40 @@ async function retrieveAllInvitees() {
     }
 }
 
+// --- CSV export -------------------------------------------------------------
+//
+// Written for Excel as the couple will open it:
+// - `;` separator: French-locale Excel splits on `;`, and a `,` file opens as
+//   one column there. Google Sheets and Numbers detect either.
+// - UTF-8 BOM: without it Excel reads the file as ANSI and mangles accents.
+//   (Do not add a `sep=;` first line: Excel then ignores the BOM.)
+// - CRLF line endings, per RFC 4180.
+// - Formula injection: names are typed by anonymous guests, and Excel runs a
+//   cell starting with = + - @ (or tab/CR) as a formula. Such cells get a
+//   leading apostrophe so they open as plain text.
+const CSV_SEPARATOR = ';';
+const CSV_BOM = '\uFEFF';
+
+function csvCell(value) {
+    let text = value === null || value === undefined ? '' : String(value);
+    if (/^[=+\-@\t\r]/.test(text)) {
+        text = `'${text}`;
+    }
+    if (/[";\r\n]/.test(text) || text !== text.trim()) {
+        text = `"${text.replace(/"/g, '""')}"`;
+    }
+    return text;
+}
+
+function inviteesToCsv(invitees) {
+    const header = ['#', 'Prénom', 'Nom', 'Adresse e-mail'];
+    const rows = invitees.map((invitee, index) =>
+        [index + 1, invitee.fName, invitee.lName, invitee.email]);
+    return CSV_BOM + [header, ...rows]
+        .map((row) => row.map(csvCell).join(CSV_SEPARATOR))
+        .join('\r\n') + '\r\n';
+}
+
 function dataSelectInviteeValid(data) {
     if(data.id === null || data.id === undefined) {
         //console.log('null/undefined');
@@ -106,6 +140,7 @@ export {
     createNewInvitee,
     retrieveAllInvitees,
     retrieveInvitee,
+    inviteesToCsv,
     dataCreateInviteeValid,
     dataSelectInviteeValid
 }

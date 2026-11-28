@@ -210,9 +210,16 @@ form label {
     }
 }
 
-.logout-btn {
+.logout-btn,
+.export-csv-btn {
     font-family: "EB Garamond", serif;
     border-radius: 0.5rem;
+}
+
+.export-csv-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
 }
 
 body {
