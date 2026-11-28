@@ -2096,6 +2096,17 @@ there during the mix-up.
   checked /admin.
 - The file prints the row counts before and after, and `rows_copied`.
 
+**Production `invitees.id` had no AUTO_INCREMENT** (found 2026-11-28 when the
+copy failed with `#1062 Duplicate entry '0' for key 'PRIMARY'`). Production
+MySQL is not in strict mode, so an insert without an id silently got `0`. The
+first such row took id 0 and every later insert collided with it. This would
+also have broken every registration once the app switched to `invitees`. The
+migration now starts by moving the id 0 row to `MAX(id)+1` and restoring
+`AUTO_INCREMENT`. Locally the column was always AUTO_INCREMENT, and strict mode
+reports the same fault as `ER_NO_DEFAULT_FOR_FIELD`, which is why local tests
+missed it. Verified on a scratch table built like production's: copy, then a
+new insert, both fine, and a re-run is a no-op.
+
 **Production order: deploy 1.17.0 first, then run the SQL.** In the other
 order, anyone who registers between the two lands in `test_invitees` after the
 copy and is missed. Re-running the SQL afterwards picks those rows up, thanks
