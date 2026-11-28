@@ -329,6 +329,12 @@ at boot by `middlewares/uploadImage.js` and is gitignored.
 - **Store a missing guest email as NULL, not `''`.** The UNIQUE index that
   made `''` collide is gone, but NULL is still what the admin view and the
   migration expect. See §17.
+- **The owner's SQL client deletes line breaks when SQL is pasted**, without
+  adding a space. A `-- comment` then swallows everything after it, and words
+  on adjacent lines fuse (`t.email` + `FROM` becomes `t.emailFROM`). Any SQL
+  handed to the owner must use `/* */` comments only, with each statement on
+  a single line. Test it with the newlines stripped. See
+  `scripts/migrations/2026-11-28-move-test-invitees.sql`.
 - **Asset URLs in views must start with `/`.** `middlewares/cacheBusting.js`
   only appends `?v=<version>` to `src`/`href` values beginning with `/`. A
   relative `src="js/..."` is never busted, and `staticCache.js` caches JS for
