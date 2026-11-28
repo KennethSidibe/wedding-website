@@ -1,6 +1,6 @@
 {
   "name": "legendesheridan",
-  "version": "1.15.0",
+  "version": "1.16.1",
   "main": "index.js",
   "scripts": {
     "test": "node --no-warnings --experimental-vm-modules node_modules/jest/bin/jest.js"

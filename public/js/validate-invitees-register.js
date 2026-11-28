@@ -1,15 +1,5 @@
 import * as CONST from "./form-constants.js";
 
-let getParams = new URLSearchParams(window.location.search);
-if(getParams.has('error') && getParams.get('error') === 'emailExists') {
-    $('#emailErrorMsg').removeClass('hide');
-    setTimeout(() => {
-        $('#emailErrorMsg').fadeOut("slow");
-    }, 2000);
-} else {
-    
-}
-
 $(`#${CONST.SUBMIT_BUTTON_ID}`).on('click', () => {
     $(`#${CONST.FORM_ID}`).trigger('submit');
 });
@@ -40,9 +30,11 @@ $(`#${CONST.FORM_ID}`).on('submit', function(event) {
 });
 
     function validateEmail(email, requiredMsg, invalidMsg, emailErrorId, emailInputId) {
-        // check if the value is not empty
-        if (!hasValue(email, requiredMsg, emailErrorId, emailInputId)) {
-            return false;
+        // Email is optional: an empty field is valid. Only a filled-in value
+        // has to look like an address.
+        if (email.trim() === "") {
+            hideError(emailErrorId);
+            return true;
         }
         // validate email format
         const emailRegex =

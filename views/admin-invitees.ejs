@@ -126,7 +126,7 @@
                 <th scope="row"><%= index + 1 %></th>
                 <td><%= invitee.fName %></td>
                 <td><%= invitee.lName %></td>
-                <td class="email-col"><%= invitee.email %></td>
+                <td class="email-col"><%= invitee.email || '—' %></td>
                 <td class="toggle-col">
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -143,7 +143,7 @@
                 </td>
               </tr>
               <tr class="collapse invitee-detail" id="invitee-detail-<%= index %>">
-                <td colspan="5"><b>E-mail&nbsp;:</b> <%= invitee.email %></td>
+                <td colspan="5"><b>E-mail&nbsp;:</b> <%= invitee.email || 'Non renseigné' %></td>
               </tr>
               <% }) %>
             </tbody>

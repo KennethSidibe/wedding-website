@@ -96,13 +96,10 @@ app.post('/invitee', async(req, res) => {
 
     res.redirect(303, '/?registered=1');
   }catch (error) {
-    if(error.code === 'ER_DUP_ENTRY') {
-      console.error(error);
-      return res.redirect(303, '/invitees?error=emailExists');
-    } else {
-      console.error(error);
-      res.redirect('/?error=error');
-    }
+    // Duplicate emails are allowed (no UNIQUE index since 2026-11-28), so the
+    // only failures left are invalid form data or a database error.
+    console.error(error);
+    res.redirect('/?error=error');
   }
 });
 

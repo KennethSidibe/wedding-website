@@ -54,11 +54,6 @@ h2.double-word {
     }
 }
 
-#emailErrorMsg {
-    color: red; 
-    filter: drop-shadow(1px 1px 1px rgb(255, 255, 255));
-}
-
 .form-text.error  {
     color: white;
     filter: drop-shadow(1px 1px 1px black);

@@ -1,6 +1,16 @@
 # HANDOFF — LegendeSheridan wedding site
 
-**Last updated: 2026-09-22**
+**Last updated: 2026-11-28**
+
+> **2026-11-28: guest email is now optional, and duplicates are allowed (§17).**
+> Guests register with first and last name only. The `email` column became
+> nullable and lost its UNIQUE index in **both** invitee tables, and the server
+> validation finally runs: the old guard was missing an `await` (§16.6 B, now
+> fixed). **The schema migration
+> `scripts/migrations/2026-11-28-guest-email.sql` has been run on the local
+> database only, not on production. Production must be migrated before
+> or with the deploy** (see §17.3). `npm test` is green for the first time in this
+> handoff's history.
 
 > Scope note: the 2026-09-22 session also cut the **home page from 4065 KB to
 > 683 KB** and added on-upload image optimisation (§15), and ran a **security
@@ -78,11 +88,9 @@ The `site_content` table and `public/uploads/` were both left **empty**, exactly
 as they were found: the post-reset visitor HTML was diffed against a capture
 taken before the first write and is byte-identical.
 
-**`npm test` fails, and it failed before these changes too.**
-`dataCreateInviteeValid.test.js` asserts that `null@null.com` is invalid;
-`deep-email-validator` now accepts it. `controllers/invitees.controller.js` is
-untouched by this work, so this is not a regression — but it does mean the suite
-is not currently a green baseline. See §7.
+**`npm test` is green as of 2026-11-28.** The network-dependent
+`null@null.com` assertion was removed, along with the `deep-email-validator` call
+it exercised. See §17.
 
 **Still not verified in a browser** — nothing in §8.6, §9.6, §10.4 or §11.6 has
 been eyeballed. That gap is unchanged.
@@ -312,11 +320,13 @@ at boot by `middlewares/uploadImage.js` and is gitignored.
 - **`public/css/` is empty — the stylesheets live in `public/styles/`.** A
   request for `/css/style.css` 404s and returns `no-cache, private`, which
   looks exactly like a caching bug and is not one. See §12.2.
-- **`npm test` is red on `main` and has nothing to do with the editor.**
-  `dataCreateInviteeValid.test.js:16` expects `null@null.com` to be rejected;
-  `deep-email-validator` performs a live MX/SMTP lookup and now accepts it. The
-  assertion is network-dependent by construction. Do not "fix" unrelated code
-  chasing it — either stub the validator or drop that one assertion.
+- **Store a missing guest email as NULL, not `''`.** The UNIQUE index that
+  made `''` collide is gone, but NULL is still what the admin view and the
+  migration expect. See §17.
+- **Asset URLs in views must start with `/`.** `middlewares/cacheBusting.js`
+  only appends `?v=<version>` to `src`/`href` values beginning with `/`. A
+  relative `src="js/..."` is never busted, and `staticCache.js` caches JS for
+  7 days, so returning visitors keep running the old script.
 - **Kill the old server before starting a new one.** `app.js` hardcodes port
   8129 and a second instance does *not* fail loudly — the first one keeps the
   port and answers every request, so you end up testing stale code with stale
@@ -1912,7 +1922,7 @@ SELECT 'test_invitees', COUNT(*), MAX(id) FROM test_invitees;
 If the real registrations are in `test_invitees`, the fix is to migrate them
 into `invitees` and *then* flip the constant — not to flip it alone.
 
-#### B. Registration validation never runs
+#### B. Registration validation never runs — FIXED 2026-11-28 (§17)
 
 `controllers/invitees.controller.js`
 
@@ -1953,3 +1963,102 @@ checks and the email lookup actually do anything.
 the `deep-email-validator` call non-fatal (accept the registration if the
 lookup errors or times out, rather than rejecting a real guest). Then the
 server has real validation without a DNS outage costing the couple an RSVP.
+
+## 17. Guest email is optional (2026-11-28)
+
+### 17.1 What changed and why
+
+The owner asked for guests to be able to register with first and last name
+only. The form label already said "Addresse e-mail (facultatif)", but three
+things still required an email:
+
+1. **The database.** `email varchar(255) NOT NULL` plus `UNIQUE KEY email`, in
+   both `test_invitees` and `invitees`. A guest who skipped the field was
+   stored as `''`. That worked for the first such guest, and every later one
+   hit `ER_DUP_ENTRY` and was sent to `/invitees?error=emailExists`. Before
+   the migration, local `test_invitees` held one `''` row.
+2. **The browser check** in `public/js/validate-invitees-register.js`, which
+   called `hasValue()` on the email field.
+3. **The server check** in `dataCreateInviteeValid`. In practice it never ran,
+   because of the missing `await` (§16.6 B).
+
+Files changed:
+
+| File | Change |
+|---|---|
+| `scripts/migrations/2026-11-28-guest-email.sql` | New, and the only migration. On both tables: `MODIFY email VARCHAR(255) NULL`, `UPDATE ... SET email = NULL WHERE TRIM(email) = ''`, and a guarded drop of the UNIQUE `email` index. Idempotent. It replaces two earlier files from the same day, which were merged at the owner's request. |
+| `controllers/invitees.controller.js` | `createNewInvitee` now `await`s validation. Names are trimmed, and a blank email becomes NULL (`normalizeEmail`). `dataCreateInviteeValid` rewritten: names must be non-blank strings; email is optional but must match the format regex when given. The two no-op comparisons from §16.6 B are gone. |
+| `public/js/validate-invitees-register.js` | An empty email field is valid; a filled one is still format-checked. |
+| `views/admin-invitees.ejs` | A guest without an email shows `—` in the column and "Non renseigné" in the detail row. |
+| `views/invites.ejs` | Script `src` changed from `js/...` to `/js/...` so it gets cache-busted (see §7). |
+| `controllers/tests/dataCreateInviteeValid.test.js` | Removed the network-dependent `null@null.com` case; added optional-email and bad-format cases. |
+| `app.js`, `views/invites.ejs`, `public/js/validate-invitees-register.js`, `public/styles/invites.css` | Removed the dead "Email already exists" path. |
+| `package.json` | 1.15.0 → 1.16.1, so `?v=` changes and browsers fetch the new form script. (`package-lock.json` still says 1.14.3. That drift was already there and is harmless.) |
+
+### 17.2 Decisions
+
+- **The UNIQUE index on `email` was dropped (owner's request, same day).**
+  Every registration is stored, even when the address is already on the list,
+  for example a couple sharing one address or a guest registering twice.
+  The migration does the drop, guarded by an `information_schema` check,
+  because MySQL has no
+  `DROP INDEX IF EXISTS`. The "Email already exists" UI could no longer
+  trigger, so it was removed: the `ER_DUP_ENTRY` branch in `app.js`, the
+  `#emailErrorMsg` div in `invites.ejs`, its handler in
+  `validate-invitees-register.js` and its rule in `invites.css`. The admin list
+  can now show the same guest twice. Nothing deduplicates it.
+- **`deep-email-validator` was dropped from the registration path** and
+  replaced with the same format regex the browser uses. It did a live MX/SMTP
+  lookup, which made the test suite flaky and could turn away real guests when
+  DNS misbehaved. The package is still a dependency, used by
+  `controllers/mail.controller.js`, which nothing calls.
+- **The server now really rejects** a blank first or last name, a non-string
+  email, and a malformed email, by redirecting to `/?error=error`. The browser
+  catches all of these first, so only hand-crafted POSTs ever hit them.
+
+### 17.3 Production — NOT YET DONE
+
+Run the migration against the production database **before or together with**
+the deploy:
+
+```bash
+mysql -h <host> -u <user> -p <db> < scripts/migrations/2026-11-28-guest-email.sql
+```
+
+It ends with two `SHOW CREATE TABLE` statements. Both should show
+`email varchar(255) DEFAULT NULL` and no `UNIQUE KEY email`.
+
+Order matters only one way. If new code meets the old schema, a guest without
+an email gets a `NOT NULL` error, and a repeated email gets `ER_DUP_ENTRY`.
+Both reach the guest as `/?error=error`, and the registration is lost. If the
+migrations run first, nothing breaks for the old code.
+
+### 17.4 Verified (local, over HTTP, 2026-11-28)
+
+- `npm test`: 2/2 suites pass.
+- After the migration, `SHOW CREATE TABLE` shows
+  `email varchar(255) DEFAULT NULL` with `UNIQUE KEY email` on both tables.
+- `POST /invitee` results:
+  - no email field → `303 /?registered=1`, stored NULL
+  - `email=` (twice in a row) → both 303, both NULL (this used to collide)
+  - `email=   ` → 303, NULL
+  - real address → 303, stored
+  - same address again → 303, a second row stored (after the index drop)
+  - `not-an-email` → `/?error=error`
+  - empty last name → `/?error=error`
+- `/invitees` serves `/js/validate-invitees-register.js?v=1.16.1` and no
+  longer contains `#emailErrorMsg`.
+- The combined migration was run twice, unchanged, through `mysql2` with
+  `multipleStatements` against a scratch database. The scratch tables were
+  built with the **old** schema (NOT NULL + UNIQUE, with a `''` row). Result:
+  the `''` became NULL, the index was gone, and inserting a NULL email and a
+  repeated email both succeeded. The scratch database was dropped afterwards.
+  It was not run through the `mysql` CLI itself.
+- `admin-invitees.ejs` rendered with a NULL-email guest shows `—` and
+  "Non renseigné".
+- The test rows were deleted afterwards and `test_invitees` AUTO_INCREMENT was
+  reset to 63.
+
+**Not verified:** the form was never submitted from a real browser, so the
+client-side change is checked by reading the code only. Production is
+unmigrated.

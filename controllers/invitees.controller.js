@@ -1,30 +1,25 @@
-import { generateUsername } from "unique-username-generator";
 import { getInvitee, getInvitees, createInvitee } from "../models/invitees.model.js";
 import { isArrEmpty, isObjEmpty } from "../models/invitees.model.js";
-import {validate} from "deep-email-validator";
 
+
+// Email is optional. A blank email is stored as NULL, never '': the column is
+// UNIQUE, and MySQL lets any number of NULLs share a UNIQUE index, whereas a
+// second '' would be rejected as a duplicate.
+function normalizeEmail(email) {
+    if (typeof email !== 'string') return null;
+    const trimmed = email.trim();
+    return trimmed === '' ? null : trimmed;
+}
 
 async function createNewInvitee(formBody) {
-    
-    try {
-        
-        if(dataCreateInviteeValid(formBody)) {
-            const firstName = formBody.firstName;
-            const lastName = formBody.lastName;
-            const email = formBody.email;
-
-
-            const result = await createInvitee(firstName, lastName, email);
-
-
-            return result;
-            
-        }
+    if (!(await dataCreateInviteeValid(formBody))) {
         throw new Error('Form data is wrong or nonexistant');
-    }catch (error){
-        throw error;
     }
-
+    return createInvitee(
+        formBody.firstName.trim(),
+        formBody.lastName.trim(),
+        normalizeEmail(formBody.email)
+    );
 }
 
 async function retrieveInvitee(data) {
@@ -79,54 +74,29 @@ function dataSelectInviteeValid(data) {
     return true
 }
 
+// Same pattern as the browser check in public/js/validate-invitees-register.js.
+// A format check only — no network lookup, so a DNS hiccup can never turn a
+// real guest away.
+const EMAIL_REGEX = /^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
+
+const isFilledString = (value) => typeof value === 'string' && value.trim().length > 0;
+
+// First and last name are required; email is optional but, when given, must
+// look like an address.
 async function dataCreateInviteeValid(data) {
-
-    if(data.firstName === null || 
-        data.lastName === null || 
-        data.email === null) {
-            // console.log('test1');
-            
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) {
         return false;
     }
-    
-    if(isObjEmpty(data)) {
-        return false
-    }
-    if(!data.hasOwnProperty('firstName') ||
-            !data.hasOwnProperty('lastName') ||
-            !data.hasOwnProperty('email')
-    ) {
-        // console.log('test2');
-        
-            return false;
-    }
-
-    if(!typeof data.firstName === 'string' ||
-        !typeof data.lastName === 'string' ||
-        !typeof data.email === 'string'
-    ) {
-       // console.log('test3');
-        
+    if (!isFilledString(data.firstName) || !isFilledString(data.lastName)) {
         return false;
     }
-
-
-    if(!data.firstName.length > 0 ||
-    !data.lastName.length > 0 ||
-    !data.email.length > 0
-    )
-        {
-            // console.log('test4');
-               
-            return false
-        }
-    const emailValid = await validate(data.email);
-    if(!emailValid.valid) {
-        // console.log('test 5');
-        
+    if (data.email !== undefined && data.email !== null && typeof data.email !== 'string') {
         return false;
-    } 
-    
+    }
+    const email = normalizeEmail(data.email);
+    if (email !== null && !EMAIL_REGEX.test(email)) {
+        return false;
+    }
     return true;
 }
 
